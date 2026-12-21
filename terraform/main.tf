@@ -1,48 +1,75 @@
 terraform {
   required_providers {
-    github = {
-      source  = "integrations/github"
-      version = "~> 6.0"
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.25"
     }
   }
 }
 
-# Leave 'owner' blank for a personal account; it reads GITHUB_TOKEN automatically
-provider "github" {}
-
-# 1. Create the repository
-resource "github_repository" "demo_repo" {
-  name        = "terraform-managed-demo"
-  description = "Created and managed via Terraform"
-  visibility  = "public"
-  auto_init   = true # Creates an initial commit with a README
+provider "kubernetes" {
+  config_path = "~/.kube/config"
 }
 
-# 2. Enforce branch protection on 'main' (Industry Standard)
-resource "github_branch_protection" "main_protection" {
-  repository_id = github_repository.demo_repo.node_id
-  pattern       = "main"
+variable "shehreyarkhansrk" {
+  description = "Your Docker Hub username"
+  type        = string
+}
 
-  required_pull_request_reviews {
-    required_approving_review_count = 1
+resource "kubernetes_namespace" "prod" {
+  metadata {
+    name = "terraform-prod"
   }
 }
 
-# 3. Automatically seed a starter file (e.g., a GitHub Actions workflow)
-resource "github_repository_file" "ci_workflow" {
-  repository          = github_repository.demo_repo.name
-  branch              = "main"
-  file                = ".github/workflows/ci.yml"
-  commit_message      = "chore: add baseline CI workflow via Terraform"
-  overwrite_on_create = true
+resource "kubernetes_deployment" "web_app" {
+  metadata {
+    name      = "tf-devops-app"
+    namespace = kubernetes_namespace.prod.metadata[0].name
+  }
+  spec {
+    replicas = 2
+    selector {
+      match_labels = {
+        app = "tf-devops"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "tf-devops"
+        }
+      }
+      spec {
+        container {
+          image = "${var.docker_username}/junior-devops-app:latest"
+          name  = "web-app"
+          port {
+            container_port = 3000
+          }
+        }
+      }
+    }
+  }
+}
 
-  content = <<-EOT
-    name: CI
-    on: [push, pull_request]
-    jobs:
-      check:
-        runs-on: ubuntu-latest
-        steps:
-          - run: echo "Managed by Terraform!"
-  EOT
+resource "kubernetes_service" "web_service" {
+  metadata {
+    name      = "tf-devops-service"
+    namespace = kubernetes_namespace.prod.metadata[0].name
+  }
+  spec {
+    selector = {
+      app = "tf-devops"
+    }
+    port {
+      port        = 80
+      target_port = 3000
+    }
+    type = "NodePort"
+  }
+}
+
+output "deployed_namespace" {
+  value = kubernetes_namespace.prod.metadata[0].name
 }
